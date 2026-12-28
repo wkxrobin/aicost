@@ -75,7 +75,7 @@
   .pad .down  { grid-column: 2; grid-row: 3; }
   .swipe-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .swipe-grid button { min-height: 68px; font-size: 21px; }
-  #btnCenter { grid-column: 1 / -1; }
+  #btnCenter, #btnDblClick { grid-column: 1 / -1; }
   .gear-row label {
     background: #0f1319; border: 1px solid #333d49; border-radius: 8px;
     padding: 10px 16px; cursor: pointer;
@@ -163,6 +163,7 @@
     <button id="btnSwipeDown">⬇ 下滑（上一个）</button>
     <button id="btnSwipeLeft">⬅ 左滑</button>
     <button id="btnSwipeRight">➡ 右滑</button>
+    <button id="btnDblClick">❤️ 双击点赞</button>
   </div>
   <div class="row gear-row" style="margin-top:12px">
     <label><input type="radio" name="swipeGear" value="std" checked> 标准</label>
@@ -421,6 +422,13 @@ $("btnSwipeUp").addEventListener("click",    () => sendCmd(swipeUpCmd()));
 $("btnSwipeDown").addEventListener("click",  () => sendCmd("SWIPE DOWN"));
 $("btnSwipeLeft").addEventListener("click",  () => sendCmd("SWIPE LEFT"));
 $("btnSwipeRight").addEventListener("click", () => sendCmd("SWIPE RIGHT"));
+
+// 双击点赞：连发两次单击，间隔约 120ms（看视频时点中间即双击点赞）
+$("btnDblClick").addEventListener("click", async () => {
+  sendCmd("CLICK");
+  await new Promise(r => setTimeout(r, 120));
+  sendCmd("CLICK");
+});
 
 let autoOn = false, autoCount = 0, autoTimer = null, tickTimer = null, nextAt = 0;
 function scheduleNext() {
