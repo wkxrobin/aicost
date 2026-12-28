@@ -166,8 +166,8 @@
     <button id="btnDblClick">❤️ 双击点赞</button>
   </div>
   <div class="row" style="margin-top:12px">
-    <label>归中X <input type="number" id="numCenterX" value="400" min="0" max="2000"></label>
-    <label>归中Y <input type="number" id="numCenterY" value="700" min="0" max="2000"></label>
+    <label>归中X <input type="number" id="numCenterX" value="600" min="0" max="2000"></label>
+    <label>归中Y <input type="number" id="numCenterY" value="560" min="0" max="2000"></label>
   </div>
   <div class="row gear-row" style="margin-top:12px">
     <label><input type="radio" name="swipeGear" value="std" checked> 标准</label>
@@ -404,11 +404,11 @@ $("btnDragLeft").addEventListener("click",  () => sendCmd(`DRAG -${stepVal() * 3
 $("btnDragRight").addEventListener("click", () => sendCmd(`DRAG ${stepVal() * 3} 0`));
 
 // ---------- 刷视频 ----------
-// 归中落点：用归中X / 归中Y 两个输入框的值（默认 400 / 700），手动归中和自动刷共用
+// 归中落点：用归中X / 归中Y 两个输入框的值（默认 600 / 560，2026-12-28 实机校准值），手动归中和自动刷共用
 function centerCmd() {
   let x = parseInt($("numCenterX").value, 10), y = parseInt($("numCenterY").value, 10);
-  if (isNaN(x) || x < 0) x = 400;
-  if (isNaN(y) || y < 0) y = 700;
+  if (isNaN(x) || x < 0) x = 600;
+  if (isNaN(y) || y < 0) y = 560;
   return `CENTER ${x} ${y}`;
 }
 $("btnCenter").addEventListener("click", () => sendCmd(centerCmd()));
