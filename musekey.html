@@ -95,8 +95,8 @@
     <button id="btnDisconnect" class="gray" disabled>断开</button>
     <div id="status">未连接</div>
   </div>
-  <p class="hint">点「连接板子」后，在弹窗里选名字带 <b>Espressif CDC Device</b> 的那个串口（之前是 COM9，号码可能变，认名字）。
-  <b>不要</b>选刷机用的 COM3（USB JTAG）那个口，那个口不听命令。选错了没反应就断开重选。</p>
+  <p class="hint">点「连接板子」后，在弹窗里选名字带 <b>USB JTAG/serial debug unit</b> 的那个串口（之前是 COM3，号码可能变，认名字），固件听的就是这个口。
+  线要插在板子<b>刷机用的那个 Type-C 口</b>；另一个口出的 <b>USB Single Serial</b> 不听命令，别选。选错了没反应就断开重选。</p>
   <div id="log"></div>
   <div class="row">
     <button id="btnClearLog" class="gray">清空日志</button>
@@ -191,8 +191,8 @@
 <section>
   <h2>使用说明（看这里就够了）</h2>
   <p class="note">
-    1. 线插板子的<b>原生 USB 口</b>（刷机时插的同一个口），板子重启后在电脑上会变成 <b>Espressif CDC Device</b> 这个名字，控制台连它。<br>
-    2. 点「连接板子」→ 选 CDC 那个口 → 状态变绿就是通了；日志里出现 <b>OK</b> 就是板子听懂了，回 <b>ERR</b> 是没听懂或蓝牙没连上。<br>
+    1. 线插板子的<b>原生 USB 口</b>（刷机时插的同一个口），控制台连这个口在电脑上显示的 <b>USB JTAG/serial debug unit</b>（之前是 COM3，号码可能变，认名字）。另一个 Type-C 口出的 USB Single Serial 不听命令，别插那个口。<br>
+    2. 点「连接板子」→ 选 JTAG 那个口 → 状态变绿就是通了；日志里出现 <b>OK</b> 就是板子听懂了，回 <b>ERR</b> 是没听懂或蓝牙没连上。<br>
     3. 手机那边先确认：蓝牙连着 MuseKey、辅助触控开着、要打字先点开输入框。<br>
     4. <b>发布键（发 TikTok 的最后一下）永远自己用手点</b>，控制台只帮你打字、移动、点击、刷视频，不替你发布。<br>
     5. 拔线或断开后，页面会提示重新连接，自动刷也会停，重新点「连接板子」即可，不会丢东西。
@@ -299,7 +299,7 @@ $("btnConnect").addEventListener("click", async () => {
   } catch (e) {
     if (e && e.name === "NotFoundError") { logLine("刚才取消了选口，没连上，再点一次连接。", "sys"); return; }
     setStatus("连接失败：" + e.message, "err");
-    logLine("连接失败：" + e.message + "（检查：线插对口了吗？选的是 CDC 那个口吗？）", "rx-err");
+    logLine("连接失败：" + e.message + "（检查：线插的是刷机那个口吗？选的是 USB JTAG 那个口吗？）", "rx-err");
     port = null;
   }
 });
@@ -321,7 +321,7 @@ function onDisconnected(reason) {
   stopAuto();
   closePort(true);
   setStatus("连接断了，请重新连接", "err");
-  logLine(reason + "。重新点「连接板子」就行，选 CDC 那个口。", "rx-err");
+  logLine(reason + "。重新点「连接板子」就行，选 USB JTAG 那个口。", "rx-err");
 }
 $("btnDisconnect").addEventListener("click", async () => {
   await closePort(false);
@@ -436,7 +436,7 @@ window.addEventListener("beforeunload", () => { stopAuto(); });
 if (!("serial" in navigator)) {
   setStatus("当前浏览器不支持串口，请用 Chrome 打开本页", "err");
 }
-logLine("页面就绪。先点「连接板子」，选 Espressif CDC Device 那个口。", "sys");
+logLine("页面就绪。先点「连接板子」，选 USB JTAG/serial debug unit 那个口。", "sys");
 </script>
 </body>
 </html>
