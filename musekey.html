@@ -179,6 +179,7 @@
   <div class="row">
     <button id="btnStartAuto" class="green">▶ 开始自动刷（随机间隔上滑）</button>
   </div>
+  <p class="hint">每轮先自动归中再上滑。</p>
   <button id="btnStopAuto" class="red">⏹ 停止自动刷</button>
   <div id="autoInfo"></div>
   <p class="hint">滑动功能需要 v2 固件；如果日志里回 ERR unknown command，就是板子还是 v1 固件，先升级固件。断开连接时自动刷会自己停。</p>
@@ -431,6 +432,15 @@ $("btnDblClick").addEventListener("click", async () => {
 });
 
 let autoOn = false, autoCount = 0, autoTimer = null, tickTimer = null, nextAt = 0;
+// 自动刷每一轮：先归中，停约 800ms，再按当前档位上滑（指针被拖到上方，不归中下一划不动）
+function autoSwipeOnce() {
+  sendCmd("CENTER");
+  setTimeout(() => {
+    if (!autoOn) return;
+    sendCmd(swipeUpCmd());
+    autoCount++;
+  }, 800);
+}
 function scheduleNext() {
   let mn = parseInt($("numMin").value, 10), mx = parseInt($("numMax").value, 10);
   if (isNaN(mn) || mn < 1) mn = 8;
@@ -439,8 +449,7 @@ function scheduleNext() {
   nextAt = Date.now() + wait * 1000;
   autoTimer = setTimeout(() => {
     if (!autoOn) return;
-    sendCmd(swipeUpCmd());
-    autoCount++;
+    autoSwipeOnce();
     scheduleNext();
   }, wait * 1000);
 }
@@ -449,7 +458,7 @@ function startAuto() {
   autoOn = true; autoCount = 0;
   $("btnStartAuto").style.display = "none";
   $("btnStopAuto").style.display = "block";
-  sendCmd(swipeUpCmd()); autoCount++;
+  autoSwipeOnce();
   scheduleNext();
   tickTimer = setInterval(() => {
     const left = Math.max(0, Math.ceil((nextAt - Date.now()) / 1000));
