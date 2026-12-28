@@ -75,6 +75,16 @@
   .pad .down  { grid-column: 2; grid-row: 3; }
   .swipe-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .swipe-grid button { min-height: 68px; font-size: 21px; }
+  #btnCenter { grid-column: 1 / -1; }
+  .gear-row label {
+    background: #0f1319; border: 1px solid #333d49; border-radius: 8px;
+    padding: 10px 16px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 8px;
+  }
+  .gear-row label:has(input:checked) {
+    background: #2b6cb0; color: #fff; border-color: #2b6cb0; font-weight: bold;
+  }
+  .gear-row input[type="radio"] { width: 20px; height: 20px; }
   #autoInfo { font-size: 20px; font-weight: bold; color: #fbd38d; margin-top: 10px; min-height: 28px; }
   #btnStopAuto { display: none; width: 100%; min-height: 72px; font-size: 24px; margin-top: 10px; }
   .note { font-size: 16px; line-height: 1.7; color: #c3cedb; }
@@ -148,11 +158,19 @@
 <section>
   <h2>④ 刷视频（滑动）</h2>
   <div class="swipe-grid">
+    <button id="btnCenter">🎯 归中（先把指针移回中央）</button>
     <button id="btnSwipeUp">⬆ 上滑（下一个）</button>
     <button id="btnSwipeDown">⬇ 下滑（上一个）</button>
     <button id="btnSwipeLeft">⬅ 左滑</button>
     <button id="btnSwipeRight">➡ 右滑</button>
   </div>
+  <div class="row gear-row" style="margin-top:12px">
+    <label><input type="radio" name="swipeGear" value="std" checked> 标准</label>
+    <label><input type="radio" name="swipeGear" value="big"> 加大</label>
+    <label><input type="radio" name="swipeGear" value="strong"> 强力</label>
+    <button id="btnWheel" class="gray">🛞 滚轮测试</button>
+  </div>
+  <p class="hint">上面三档只管「上滑（下一个）」和自动刷的上滑幅度：标准 = 普通上滑，加大 / 强力 = 滑得更远更快，翻不动页时往上加档。归中和滚轮测试需要 v3 固件。</p>
   <div class="row" style="margin-top:14px">
     <label>自动刷间隔：最短 <input type="number" id="numMin" value="8" min="1" max="600"> 秒</label>
     <label>最长 <input type="number" id="numMax" value="15" min="1" max="600"> 秒</label>
@@ -380,7 +398,26 @@ $("btnDragLeft").addEventListener("click",  () => sendCmd(`DRAG -${stepVal() * 3
 $("btnDragRight").addEventListener("click", () => sendCmd(`DRAG ${stepVal() * 3} 0`));
 
 // ---------- 刷视频 ----------
-$("btnSwipeUp").addEventListener("click",    () => sendCmd("SWIPE UP"));
+$("btnCenter").addEventListener("click", () => sendCmd("CENTER"));
+$("btnWheel").addEventListener("click",  () => sendCmd("WHEEL 5"));
+
+// 上滑档位：标准 / 加大 / 强力，只影响上滑（按钮和自动刷），下滑不变
+function swipeGear() {
+  const el = document.querySelector('input[name="swipeGear"]:checked');
+  return el ? el.value : "std";
+}
+function swipeUpCmd() {
+  const g = swipeGear();
+  if (g === "big")    return "SWIPE UP 450";
+  if (g === "strong") return "SWIPE UP 450 20";
+  return "SWIPE UP";
+}
+const GEAR_NAMES = { std: "标准", big: "加大", strong: "强力" };
+document.querySelectorAll('input[name="swipeGear"]').forEach(r => {
+  r.addEventListener("change", () => logLine("上滑档位切到：" + GEAR_NAMES[swipeGear()], "sys"));
+});
+
+$("btnSwipeUp").addEventListener("click",    () => sendCmd(swipeUpCmd()));
 $("btnSwipeDown").addEventListener("click",  () => sendCmd("SWIPE DOWN"));
 $("btnSwipeLeft").addEventListener("click",  () => sendCmd("SWIPE LEFT"));
 $("btnSwipeRight").addEventListener("click", () => sendCmd("SWIPE RIGHT"));
@@ -394,7 +431,7 @@ function scheduleNext() {
   nextAt = Date.now() + wait * 1000;
   autoTimer = setTimeout(() => {
     if (!autoOn) return;
-    sendCmd("SWIPE UP");
+    sendCmd(swipeUpCmd());
     autoCount++;
     scheduleNext();
   }, wait * 1000);
@@ -404,7 +441,7 @@ function startAuto() {
   autoOn = true; autoCount = 0;
   $("btnStartAuto").style.display = "none";
   $("btnStopAuto").style.display = "block";
-  sendCmd("SWIPE UP"); autoCount++;
+  sendCmd(swipeUpCmd()); autoCount++;
   scheduleNext();
   tickTimer = setInterval(() => {
     const left = Math.max(0, Math.ceil((nextAt - Date.now()) / 1000));
