@@ -165,6 +165,10 @@
     <button id="btnSwipeRight">➡ 右滑</button>
     <button id="btnDblClick">❤️ 双击点赞</button>
   </div>
+  <div class="row" style="margin-top:12px">
+    <label>归中X <input type="number" id="numCenterX" value="400" min="0" max="2000"></label>
+    <label>归中Y <input type="number" id="numCenterY" value="700" min="0" max="2000"></label>
+  </div>
   <div class="row gear-row" style="margin-top:12px">
     <label><input type="radio" name="swipeGear" value="std" checked> 标准</label>
     <label><input type="radio" name="swipeGear" value="big"> 加大</label>
@@ -400,7 +404,14 @@ $("btnDragLeft").addEventListener("click",  () => sendCmd(`DRAG -${stepVal() * 3
 $("btnDragRight").addEventListener("click", () => sendCmd(`DRAG ${stepVal() * 3} 0`));
 
 // ---------- 刷视频 ----------
-$("btnCenter").addEventListener("click", () => sendCmd("CENTER"));
+// 归中落点：用归中X / 归中Y 两个输入框的值（默认 400 / 700），手动归中和自动刷共用
+function centerCmd() {
+  let x = parseInt($("numCenterX").value, 10), y = parseInt($("numCenterY").value, 10);
+  if (isNaN(x) || x < 0) x = 400;
+  if (isNaN(y) || y < 0) y = 700;
+  return `CENTER ${x} ${y}`;
+}
+$("btnCenter").addEventListener("click", () => sendCmd(centerCmd()));
 $("btnWheel").addEventListener("click",  () => sendCmd("WHEEL 5"));
 
 // 上滑档位：标准 / 加大 / 强力，只影响上滑（按钮和自动刷），下滑不变
@@ -434,7 +445,7 @@ $("btnDblClick").addEventListener("click", async () => {
 let autoOn = false, autoCount = 0, autoTimer = null, tickTimer = null, nextAt = 0;
 // 自动刷每一轮：先归中，停约 800ms，再按当前档位上滑（指针被拖到上方，不归中下一划不动）
 function autoSwipeOnce() {
-  sendCmd("CENTER");
+  sendCmd(centerCmd());
   setTimeout(() => {
     if (!autoOn) return;
     sendCmd(swipeUpCmd());
