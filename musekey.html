@@ -303,23 +303,83 @@ async function readLoop() {
 }
 
 // ---------- 连接 / 断开 ----------
+// 【连接层 v2】UI、按钮、命令协议都没动，只在连接层加了两个能力：
+//   1) 页面打开时自动连接：navigator.serial.getPorts() 能拿到「本站点已被授权过」的串口，
+//      有就直接 open，不再弹选口框。授权是按站点（origin）记的，哪个窗口打开本页，
+//      哪个窗口就能自己连上，不用人工点选、也不会连错窗口。
+//   2) 掉线自动重连：读串口中断 / 设备丢失（The device has been lost）后，每 2 秒用
+//      getPorts() 重新找已授权口重开，连回来写日志并更新状态条；手动点「断开」后不再自动重连。
+// 目标口校验（软校验，只提示不拦截）：ESP32-S3 原生 USB JTAG 口——
+//   VID 0x303A = 乐鑫 Espressif 官方 VID；PID 0x1001 = USB JTAG/serial debug unit
+//   （PID 出自项目笔记《控制台使用说明.md》，2026-12-28 实测；CDC 口 PID 0x4001、
+//    USB Single Serial 都不听命令）。getInfo() 读不到 ID 或对不上时只写日志提示、照常连接，
+//   避免 ID 记录有误时把能用的口也挡掉；已授权口有多个时优先选 ID 对得上的那个。
+const TARGET_VID = 0x303A, TARGET_PID = 0x1001;
+let wantConnected = false;    // 连上过且没手动断开 → 掉线要自动重连
+let autoConnectArmed = true;  // 页面刚打开时允许「插上已授权口就自动连」；手动断开后关掉
+let connecting = false;       // 正在 open，防止自动连接与手动点击同时开同一个口
+let reconnecting = false;     // 自动重连循环进行中
+let reconnectTimer = null;
+let dropping = false;         // 一次掉线只处理一遍（读循环和 disconnect 事件可能同时触发）
+const wiredPorts = new WeakSet();  // 已挂过 disconnect 监听的口，避免重复挂
+
+function portIdMatch(p) {
+  // true = 就是 JTAG 口；false = 不是；null = 读不到 ID，没法判断
+  try {
+    const info = (p && p.getInfo) ? p.getInfo() : {};
+    if (info.usbVendorId == null && info.usbProductId == null) return null;
+    return info.usbVendorId === TARGET_VID && info.usbProductId === TARGET_PID;
+  } catch (_) { return null; }
+}
+function pickGrantedPort(ports) {
+  if (!ports || !ports.length) return null;
+  const hit = ports.find(p => portIdMatch(p) === true);
+  if (hit) return hit;
+  if (ports.length > 1) logLine("已授权的串口有 " + ports.length + " 个，没认出哪个是 JTAG 口，先用第一个；PING 没回应就断开、改用「连接板子」手动选 JTAG 口。", "sys");
+  return ports[0];
+}
+
+// 手动 / 自动 / 重连三条路共用的「连上后处理」；open 失败把异常抛给调用方
+async function attachPort(p, mode) {
+  connecting = true;
+  try { await p.open({ baudRate: 115200 }); }
+  finally { connecting = false; }
+  port = p;
+  writer = port.writable.getWriter();
+  connected = true;
+  wantConnected = true;
+  autoConnectArmed = true;
+  $("btnConnect").disabled = true;
+  $("btnDisconnect").disabled = false;
+  if (mode === "reconnect") {
+    setStatus("已连接 ✅ 可以控制了（已自动重连）", "ok");
+    logLine("已自动重连（115200）。板子开机信息可能稍后打印出来。", "sys");
+  } else if (mode === "auto") {
+    setStatus("已连接 ✅ 可以控制了", "ok");
+    logLine("自动连接成功（115200）：用的是之前授权过的串口，没弹选口框。板子开机信息可能稍后打印出来。", "sys");
+  } else {
+    setStatus("已连接 ✅ 可以控制了", "ok");
+    logLine("已连接（115200）。板子开机信息可能稍后打印出来。", "sys");
+  }
+  if (!wiredPorts.has(port)) {
+    wiredPorts.add(port);
+    const mine = port;
+    port.addEventListener("disconnect", () => { if (port === mine) onDisconnected("板子已拔出"); });
+  }
+  readLoop();
+  setTimeout(() => sendCmd("PING"), 600);  // 连上自动测一下
+}
+
 $("btnConnect").addEventListener("click", async () => {
   if (!("serial" in navigator)) {
     setStatus("这个浏览器不支持串口，请用 Chrome 打开", "err");
     return;
   }
+  if (connected || connecting) return;  // 已连上或正在自动连接，别重复开同一个口
+  stopReconnect();  // 手动连接优先，先停自动重连循环
   try {
-    port = await navigator.serial.requestPort();
-    await port.open({ baudRate: 115200 });
-    writer = port.writable.getWriter();
-    connected = true;
-    $("btnConnect").disabled = true;
-    $("btnDisconnect").disabled = false;
-    setStatus("已连接 ✅ 可以控制了", "ok");
-    logLine("已连接（115200）。板子开机信息可能稍后打印出来。", "sys");
-    port.addEventListener("disconnect", () => onDisconnected("板子已拔出"));
-    readLoop();
-    setTimeout(() => sendCmd("PING"), 600);  // 连上自动测一下
+    const p = await navigator.serial.requestPort();
+    await attachPort(p, "manual");
   } catch (e) {
     if (e && e.name === "NotFoundError") { logLine("刚才取消了选口，没连上，再点一次连接。", "sys"); return; }
     setStatus("连接失败：" + e.message, "err");
@@ -328,7 +388,8 @@ $("btnConnect").addEventListener("click", async () => {
   }
 });
 
-async function closePort(silent) {
+// 只清理串口资源，不动状态条、不动 wantConnected（手动断开与掉线处理共用）
+async function teardownPort() {
   stopAuto();
   connected = false;
   try { if (reader) await reader.cancel(); } catch (_) {}
@@ -338,17 +399,53 @@ async function closePort(silent) {
   port = null;
   $("btnConnect").disabled = false;
   $("btnDisconnect").disabled = true;
-  if (!silent) setStatus("未连接", "");
 }
-function onDisconnected(reason) {
-  if (!connected && !port) return;
-  stopAuto();
-  closePort(true);
-  setStatus("连接断了，请重新连接", "err");
-  logLine(reason + "。重新点「连接板子」就行，选 USB JTAG 那个口。", "rx-err");
+
+async function onDisconnected(reason) {
+  if (dropping) return;
+  if (!connected && !port) return;   // 这次掉线已经处理过了
+  dropping = true;
+  try {
+    await teardownPort();
+    if (wantConnected) {
+      setStatus("连接断了，自动重连中…", "err");
+      $("btnDisconnect").disabled = false;  // 重连期间点「断开」= 停止重连
+      logLine(reason + "。正在自动重连：线插回去就会自己连上，不用再点选口。", "rx-err");
+      startReconnect();
+    } else {
+      setStatus("连接断了，请重新连接", "err");
+      logLine(reason + "。重新点「连接板子」就行，选 USB JTAG 那个口。", "rx-err");
+    }
+  } finally { dropping = false; }
 }
+
+function startReconnect() {
+  if (reconnecting) return;
+  reconnecting = true;
+  const attempt = async () => {
+    if (!reconnecting || !wantConnected || connected) { reconnecting = false; return; }
+    try {
+      const ports = await navigator.serial.getPorts();
+      const p = pickGrantedPort(ports);
+      if (p) { await attachPort(p, "reconnect"); reconnecting = false; return; }
+    } catch (e) {
+      // 口还没回来（没插好 / 被别的窗口占用），下一轮再试
+    }
+    if (reconnecting && wantConnected && !connected) reconnectTimer = setTimeout(attempt, 2000);
+  };
+  attempt();
+}
+function stopReconnect() {
+  reconnecting = false;
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+}
+
 $("btnDisconnect").addEventListener("click", async () => {
-  await closePort(false);
+  wantConnected = false;
+  autoConnectArmed = false;
+  stopReconnect();
+  await teardownPort();
+  setStatus("未连接", "");
   logLine("已手动断开。", "sys");
 });
 $("btnClearLog").addEventListener("click", () => { logEl.innerHTML = ""; });
@@ -497,11 +594,38 @@ $("btnTest").addEventListener("click", () => sendCmd("TEST"));
 $("btnPing").addEventListener("click", () => sendCmd("PING"));
 
 // 页面关掉/刷新前尽量收尾
-window.addEventListener("beforeunload", () => { stopAuto(); });
+window.addEventListener("beforeunload", () => { stopAuto(); stopReconnect(); });
 if (!("serial" in navigator)) {
   setStatus("当前浏览器不支持串口，请用 Chrome 打开本页", "err");
 }
 logLine("页面就绪。先点「连接板子」，选 USB JTAG/serial debug unit 那个口。", "sys");
+
+// ---------- 打开页面自动连接 ----------
+// 之前在这个站点授权过的口，打开页面直接连，不弹选口框；一个都没授权过就安静等手动连接。
+async function tryAutoConnect() {
+  if (!("serial" in navigator) || !navigator.serial.getPorts) return;
+  if (connected || connecting) return;
+  try {
+    const ports = await navigator.serial.getPorts();
+    if (!ports.length) return;
+    const p = pickGrantedPort(ports);
+    if (!p) return;
+    if (portIdMatch(p) === false) logLine("注意：自动连的这个已授权串口，ID 和 JTAG 口的记录对不上，先连上试；PING 没回应就断开、改用「连接板子」手动选 JTAG 口。", "sys");
+    await attachPort(p, "auto");
+  } catch (e) {
+    logLine("自动连接没成功（" + e.message + "），点「连接板子」手动连即可。", "sys");
+  }
+}
+tryAutoConnect();
+// 页面开着时，已授权的口插回来会触发这个事件：掉线重连中就立刻重试，
+// 还没连过（且没被手动断开过）就顺手自动连上，不用等轮询。
+if ("serial" in navigator) {
+  navigator.serial.addEventListener("connect", () => {
+    if (connected || connecting) return;
+    if (wantConnected) { if (!reconnecting) startReconnect(); }
+    else if (autoConnectArmed) tryAutoConnect();
+  });
+}
 </script>
 </body>
 </html>
